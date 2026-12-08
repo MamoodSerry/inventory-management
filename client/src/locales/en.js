@@ -6,6 +6,7 @@ export default {
     orders: 'Orders',
     finance: 'Finance',
     demandForecast: 'Demand Forecast',
+    restocking: 'Restocking',
     companyName: 'Catalyst Components',
     subtitle: 'Inventory Management System'
   },
@@ -112,6 +113,18 @@ export default {
     onTimeDelivery: 'On-Time Delivery',
     itemsCount: '{count} items',
     quantity: 'Qty',
+    submittedOrders: {
+      title: 'Submitted Orders',
+      empty: 'No restocking orders have been submitted yet.',
+      loadError: 'Could not load submitted orders.',
+      submittedDate: 'Submitted',
+      leadTime: 'Lead Time',
+      leadTimeDays: '{count} days',
+      totalCost: 'Total Cost',
+      status: {
+        submitted: 'Submitted'
+      }
+    },
     table: {
       orderNumber: 'Order Number',
       orderId: 'Order ID',
@@ -196,6 +209,41 @@ export default {
     orderStatus: 'Order Status',
     all: 'All',
     allMonths: 'All Months'
+  },
+
+  // Restocking
+  restocking: {
+    title: 'Restocking',
+    description: 'Recommend purchase quantities for the forecast shortfall within a budget',
+    filtersNote: 'Global filters do not apply here: demand forecasts have no warehouse or category.',
+    budget: 'Budget',
+    budgetSlider: 'Restocking budget',
+    allocated: 'Allocated',
+    remaining: 'Remaining',
+    recommendations: 'Recommendations',
+    noShortfall: 'No items have a forecast shortfall right now.',
+    summary: '{count} items, estimated delivery in {days} days',
+    summaryEmpty: 'No items are funded at this budget.',
+    placeOrder: 'Place Order',
+    placing: 'Placing order...',
+    partial: 'Partial',
+    overBudget: 'Over budget',
+    orderPlaced: 'Order {number} placed',
+    expectedDelivery: 'Expected delivery: {date}',
+    viewOrders: 'View in Orders',
+    submitFailed: 'Could not place the order.',
+    table: {
+      include: 'Include',
+      sku: 'SKU',
+      itemName: 'Item Name',
+      trend: 'Trend',
+      shortfall: 'Shortfall',
+      quantity: 'Recommended Qty',
+      unitCost: 'Unit Cost',
+      lineTotal: 'Line Total',
+      leadTime: 'Lead Time (days)',
+      notes: 'Notes'
+    }
   },
 
   // Statuses
