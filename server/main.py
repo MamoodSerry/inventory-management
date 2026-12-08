@@ -1,8 +1,10 @@
+import threading
+from datetime import datetime, timedelta
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
-from pydantic import BaseModel
-from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
+from pydantic import BaseModel, Field
+from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, restocking_orders
 
 app = FastAPI(title="Factory Inventory Management System")
 
@@ -89,6 +91,40 @@ class DemandForecast(BaseModel):
     forecasted_demand: int
     trend: str
     period: str
+    unit_cost: float
+    lead_time_days: int
+
+class RestockingOrderItemRequest(BaseModel):
+    sku: str
+    quantity: int = Field(gt=0)
+
+class CreateRestockingOrderRequest(BaseModel):
+    # Clients send only SKU and quantity; any price or lead time fields they add
+    # are ignored because Pydantic drops unknown fields by default.
+    items: List[RestockingOrderItemRequest] = Field(min_length=1)
+    # The budget the user set on the slider. The server checks the order total
+    # against it so a client-side rounding bug can't overspend the user's own
+    # limit; it is not an approval limit, since the client chooses the value.
+    budget: float = Field(gt=0)
+
+class RestockingOrderItem(BaseModel):
+    sku: str
+    name: str
+    quantity: int
+    unit_cost: float
+    line_total: float
+    lead_time_days: int
+
+class RestockingOrder(BaseModel):
+    id: str
+    order_number: str
+    submitted_at: str
+    items: List[RestockingOrderItem]
+    total_cost: float
+    budget: float
+    lead_time_days: int
+    expected_delivery: str
+    status: str = "Submitted"
 
 class BacklogItem(BaseModel):
     id: str
@@ -165,6 +201,82 @@ def get_order(order_id: str):
 def get_demand_forecasts():
     """Get demand forecasts"""
     return demand_forecasts
+
+# Guards id assignment in create_restocking_order (see the comment there).
+restocking_orders_lock = threading.Lock()
+
+@app.get("/api/restocking-orders", response_model=List[RestockingOrder])
+def get_restocking_orders():
+    """Get submitted restocking orders, newest first"""
+    return list(reversed(restocking_orders))
+
+@app.post("/api/restocking-orders", response_model=RestockingOrder, status_code=201)
+def create_restocking_order(request: CreateRestockingOrderRequest):
+    """Submit a restocking order for demand-forecast items"""
+    forecasts_by_sku = {f["item_sku"]: f for f in demand_forecasts}
+
+    line_items = []
+    seen_skus = set()
+    for requested in request.items:
+        forecast = forecasts_by_sku.get(requested.sku)
+        if not forecast:
+            raise HTTPException(status_code=400, detail=f"Unknown SKU: {requested.sku}")
+        # One line per SKU: duplicates would split a quantity across lines and
+        # break the per-SKU keys the Orders view renders items with.
+        if requested.sku in seen_skus:
+            raise HTTPException(status_code=400, detail=f"Duplicate SKU: {requested.sku}")
+        seen_skus.add(requested.sku)
+        # Same shortfall rule as client/src/utils/restocking.js: restocking only
+        # covers forecast demand above current demand, so an item with flat or
+        # falling demand (shortfall 0) can't be ordered at all.
+        shortfall = max(0, forecast["forecasted_demand"] - forecast["current_demand"])
+        if requested.quantity > shortfall:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Quantity {requested.quantity} for {requested.sku} exceeds forecast shortfall {shortfall}"
+            )
+        # Price and lead time come from server data, never from the client, so a
+        # stale or tampered page can't place an order at the wrong cost.
+        line_items.append({
+            "sku": requested.sku,
+            "name": forecast["item_name"],
+            "quantity": requested.quantity,
+            "unit_cost": forecast["unit_cost"],
+            "line_total": round(requested.quantity * forecast["unit_cost"], 2),
+            "lead_time_days": forecast["lead_time_days"],
+        })
+
+    total_cost = round(sum(item["line_total"] for item in line_items), 2)
+    if total_cost > request.budget:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Order total {total_cost:.2f} exceeds budget {request.budget:.2f}"
+        )
+
+    # The order ships as one delivery, so it arrives when its slowest item does.
+    lead_time_days = max(item["lead_time_days"] for item in line_items)
+    # Naive local server time, matching the other demo dates (no timezone).
+    submitted_at = datetime.now().replace(microsecond=0)
+
+    # FastAPI runs sync handlers in a threadpool, so two simultaneous POSTs could
+    # both read the same length and get the same id; the lock makes reading the
+    # length and appending one step. Numbering from list length is also safe only
+    # because orders are never deleted.
+    with restocking_orders_lock:
+        order_id = str(len(restocking_orders) + 1)
+        order = {
+            "id": order_id,
+            "order_number": f"RST-{int(order_id):04d}",
+            "submitted_at": submitted_at.isoformat(),
+            "items": line_items,
+            "total_cost": total_cost,
+            "budget": request.budget,
+            "lead_time_days": lead_time_days,
+            "expected_delivery": (submitted_at + timedelta(days=lead_time_days)).isoformat(),
+            "status": "Submitted",
+        }
+        restocking_orders.append(order)
+    return order
 
 @app.get("/api/backlog", response_model=List[BacklogItem])
 def get_backlog():

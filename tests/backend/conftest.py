@@ -12,6 +12,20 @@ server_path = Path(__file__).parent.parent.parent / "server"
 sys.path.insert(0, str(server_path))
 
 from main import app
+from mock_data import restocking_orders
+
+
+@pytest.fixture(autouse=True)
+def reset_restocking_orders():
+    """Empty the in-memory restocking order store around every test.
+
+    The store is a module-level list shared by every request, so without this
+    an order placed in one test would leak into the next and break id and
+    ordering assertions. Clearing in place keeps main.py's reference valid.
+    """
+    restocking_orders.clear()
+    yield
+    restocking_orders.clear()
 
 
 @pytest.fixture
